@@ -58,3 +58,7 @@ Open tabs and unsaved text are kept in `~/.local/share/local.oxipad/session.json
 `ui/vendor/` holds Monaco 0.52.2, xterm.js 5.5.0 (with its fit add-on), marked, DOMPurify, js-yaml,
 smol-toml and Mermaid. Each keeps its own license: see `ui/vendor/licenses/` and
 `ui/vendor/monaco/LICENSE`.
+
+## License
+
+[MIT](LICENSE). The bundled libraries in `ui/vendor/` keep their own licenses.
