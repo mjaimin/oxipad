@@ -8,7 +8,6 @@
 </head>
 <body>
 <nav id="menubar" aria-label="Menu"></nav>
-<header id="toolbar"></header>
 <div id="main">
   <aside id="sidebar" hidden>
     <nav id="sidetabs"><button data-view="files">Files</button><button data-view="search">Search</button><button data-view="git">Git</button></nav>
@@ -23,14 +22,18 @@
     </section>
     <section id="view-git" hidden></section>
   </aside>
+  <div id="sidegrip" class="vgrip" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
   <div id="work">
     <div id="tabs" role="tablist"></div>
     <div id="panes">
       <div id="editor"></div>
+      <div id="splitgrip" class="vgrip" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
       <div id="split" hidden></div>
+      <div id="previewgrip" class="vgrip" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
       <div id="preview" hidden></div>
       <div id="diff" hidden><div id="diffbar"><span id="difftitle"></span><button id="diffclose">Close comparison (Esc)</button></div><div id="diffhost"></div></div>
     </div>
+    <div id="termgrip" role="separator" aria-orientation="horizontal" title="Drag to resize the terminal"></div>
     <div id="terminal" hidden></div>
   </div>
 </div>

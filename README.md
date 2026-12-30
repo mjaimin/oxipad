@@ -12,7 +12,8 @@ menu bar and no npm step.
 - Git changes and compare with the last commit (read-only)
 - Compare with the saved file or with another file
 - Preview for Markdown, JSON, YAML and Mermaid
-- Light and dark themes
+- Follows the system's light or dark theme; the terminal uses your default Konsole profile's colours and font
+- Drag to resize the sidebar, split view, preview and terminal
 
 ## Requirements
 

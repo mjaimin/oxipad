@@ -72,8 +72,7 @@ const MENUS = () => [
     named('Go to line…'), named('Go to file…'), action('Go to matching bracket', 'editor.action.jumpToBracket', 'Ctrl+Shift+\\'),
   ]],
   ['View', [
-    named('Toggle sidebar'), named('Toggle terminal'), named('Split view'), named('Preview Markdown / JSON / YAML / Mermaid'),
-    toggle('Toolbar', '', () => toolbar, () => { toolbar = !toolbar; }), '-',
+    named('Toggle sidebar'), named('Toggle terminal'), '-',
     toggle('Word wrap', 'Alt+Z', () => wrap, () => { wrap = !wrap; }),
     toggle('Minimap', '', () => minimap, () => { minimap = !minimap; }),
     toggle('Line numbers', '', () => numbers, () => { numbers = !numbers; }),
@@ -82,20 +81,30 @@ const MENUS = () => [
     action('Fold all', 'editor.foldAll'), action('Unfold all', 'editor.unfoldAll'), '-',
     ['Full screen', 'F11', async () => { const w = getCurrentWindow(); await w.setFullscreen(!await w.isFullscreen()); }],
   ]],
+  ['Preview', [
+    ['Show preview (Markdown / JSON / YAML / Mermaid)', 'Ctrl+Shift+V', togglePreview, () => !$('preview').hidden],
+    ['Split view', 'Ctrl+\\', toggleSplit, () => !!splitEditor],
+  ]],
+  ['Compare', [
+    named('Compare with saved file'), named('Compare with another file…'), ['Compare with last commit', 'Ctrl+Shift+G', compareHead], '-',
+    ['Close comparison', 'Esc', closeDiff],
+  ]],
+  ['Git', [
+    named('Git: show changes'), named('Git: compare with last commit'),
+  ]],
   ['Encoding', [
     ...[...$('encoding').options].map(o => [`Save as ${o.text}`, '', () => { $('encoding').value = o.text; $('encoding').onchange({ target: $('encoding') }); }, () => current()?.encoding === o.text]), '-',
     ...[['LF', 'Unix line endings (LF)'], ['CRLF', 'Windows line endings (CRLF)']].map(([v, label]) => [label, '', () => { current().model.pushEOL(v === 'CRLF' ? 1 : 0); drawStatus(); }, () => current()?.model.getEOL() === (v === 'CRLF' ? '\r\n' : '\n')]),
   ]],
   ['Language', languageGroups()],
   ['Settings', [
+    toggle('Follow system theme', '', () => mode === 'system', () => { mode = 'system'; }),
     toggle('Dark theme', '', () => mode === 'dark', () => { mode = 'dark'; }),
     toggle('Light theme', '', () => mode === 'light', () => { mode = 'light'; }), '-',
     { label: 'Tab width', items: [2, 4, 8].map(n => [`${n} spaces`, '', () => current().model.updateOptions({ tabSize: n, indentSize: n }), () => current()?.model.getOptions().tabSize === n]) },
   ]],
   ['Tools', [
-    ['Command palette…', 'Ctrl+Shift+P', commandPalette], '-',
-    named('Compare with saved file'), named('Compare with another file…'), '-',
-    named('Git: show changes'), named('Git: compare with last commit'),
+    ['Command palette…', 'Ctrl+Shift+P', commandPalette], named('Toggle terminal'),
   ]],
   ['Window', () => [
     ['Next tab', 'Ctrl+Tab', () => step(1)], ['Previous tab', 'Ctrl+Shift+Tab', () => step(-1)], '-',
@@ -169,8 +178,8 @@ function openMenu(name, focus) {
   box.style.top = `${at.bottom}px`;
   if (focus) box.querySelector('button')?.focus();
 }
-const NAMES = ['File', 'Edit', 'Search', 'View', 'Encoding', 'Language', 'Settings', 'Tools', 'Window', 'Help'];
-const MNEMONIC = { F: 'File', E: 'Edit', S: 'Search', V: 'View', N: 'Encoding', L: 'Language', T: 'Settings', O: 'Tools', W: 'Window', H: 'Help' };
+const NAMES = ['File', 'Edit', 'Search', 'View', 'Preview', 'Compare', 'Git', 'Encoding', 'Language', 'Settings', 'Tools', 'Window', 'Help'];
+const MNEMONIC = { F: 'File', E: 'Edit', S: 'Search', V: 'View', I: 'Preview', M: 'Compare', G: 'Git', N: 'Encoding', L: 'Language', T: 'Settings', O: 'Tools', W: 'Window', H: 'Help' };
 bar.append(...NAMES.map(name => {
   const button = el('button', { className: 'top', textContent: name, title: `Alt+${Object.keys(MNEMONIC).find(k => MNEMONIC[k] === name)}` });
   button.setAttribute('aria-haspopup', 'menu');

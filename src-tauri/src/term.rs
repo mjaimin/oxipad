@@ -66,3 +66,52 @@ pub fn term_close(state: State<Terminals>, id: u32) {
         let _ = s.killer.kill();
     }
 }
+
+/// The font and colours of the default Konsole profile, so the panel looks like the desktop's terminal.
+#[derive(serde::Serialize)]
+pub struct Profile {
+    font: Option<String>,
+    points: Option<f32>,
+    colors: HashMap<String, String>,
+}
+
+/// Konsole's files are INI: "[Group]" headers followed by "Key=value" lines.
+fn ini(text: &str, group: &str, key: &str) -> Option<String> {
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            inside = name == group;
+        } else if let Some((k, v)) = line.split_once('=') {
+            if inside && k.trim() == key {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub fn term_profile() -> Option<Profile> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+    let dir = |var: &str, fallback: &str| std::env::var_os(var).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(fallback));
+    let config = std::fs::read_to_string(dir("XDG_CONFIG_HOME", ".config").join("konsolerc")).ok()?;
+    let data = [dir("XDG_DATA_HOME", ".local/share").join("konsole"), "/usr/share/konsole".into()];
+    let read = |name: String| data.iter().find_map(|d| std::fs::read_to_string(d.join(&name)).ok());
+    let profile = read(ini(&config, "Desktop Entry", "DefaultProfile")?)?;
+    let scheme = read(format!("{}.colorscheme", ini(&profile, "Appearance", "ColorScheme")?))?;
+    let font = ini(&profile, "Appearance", "Font");
+    let mut parts = font.iter().flat_map(|f| f.split(','));
+
+    let mut names = vec![("background".to_string(), "Background".to_string()), ("foreground".into(), "Foreground".into())];
+    let ansi = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+    for (i, colour) in ansi.iter().enumerate() {
+        let bright = format!("bright{}{}", colour[..1].to_uppercase(), &colour[1..]);
+        names.push((colour.to_string(), format!("Color{i}")));
+        names.push((bright, format!("Color{i}Intense")));
+    }
+    let colors = names
+        .into_iter()
+        .filter_map(|(key, group)| Some((key, format!("rgb({})", ini(&scheme, &group, "Color")?))))
+        .collect();
+    Some(Profile { font: parts.next().map(str::to_string), points: parts.next().and_then(|p| p.parse().ok()), colors })
+}

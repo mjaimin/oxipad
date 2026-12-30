@@ -12,8 +12,10 @@ function el(tag, props = {}, ...kids) {
 const base = p => p.split('/').pop();
 const amdRequire = window.require;
 
-let tabs = [], active = null, nextId = 1, folder = null, recent = [], mode = 'dark';
-let toolbar = true, numbers = true, whitespace = false;
+let tabs = [], active = null, nextId = 1, folder = null, recent = [], mode = 'system';
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => mode === 'system' ? systemDark.matches : mode === 'dark';
+let numbers = true, whitespace = false;
 let wrap = true, minimap = true, editor, splitEditor = null, diffEditor = null, decorations, sessionReady = false;
 
 const say = (text, bad) => { $('message').textContent = text; $('message').style.color = bad ? '#f85149' : ''; };
@@ -158,7 +160,7 @@ const timers = {};
 function later(key, fn, ms) { clearTimeout(timers[key]); timers[key] = setTimeout(fn, ms); }
 function sessionData() {
   return JSON.stringify({
-    folder, recent, mode, wrap, minimap, toolbar, numbers, whitespace, active: tabs.findIndex(t => t.id === active),
+    folder, recent, theme: mode, termHeight, widths, wrap, minimap, numbers, whitespace, active: tabs.findIndex(t => t.id === active),
     tabs: tabs.map(t => ({
       path: t.path, name: t.name, encoding: t.encoding, eol: t.model.getEOL() === '\n' ? 'LF' : 'CRLF', language: t.model.getLanguageId(),
       mtime: t.mtime, text: !t.path || dirty(t) ? t.model.getValue() : null,
@@ -172,8 +174,9 @@ async function saveSession() {
 async function restore() {
   let s = {};
   try { s = JSON.parse(await invoke('session_load') || '{}'); } catch (e) { say(`Previous session could not be read: ${e}`, true); }
-  recent = s.recent || []; mode = s.mode || 'dark'; wrap = s.wrap ?? true; minimap = s.minimap ?? true;
-  toolbar = s.toolbar ?? true; numbers = s.numbers ?? true; whitespace = !!s.whitespace;
+  recent = s.recent || []; mode = s.theme || 'system'; setTermHeight(s.termHeight || 240);
+  for (const [id, width] of Object.entries(s.widths || {})) setWidth(id, width); wrap = s.wrap ?? true; minimap = s.minimap ?? true;
+  numbers = s.numbers ?? true; whitespace = !!s.whitespace;
   applyLook();
   if (s.folder) await openFolder(s.folder);
   let wanted = null;
@@ -360,11 +363,27 @@ const format = guard(async () => {
 });
 
 // ---- terminal ----
-let term = null, fit = null, termId = 0;
+let term = null, fit = null, termId = 0, konsole = null;
+const PALETTES = {
+  dark: { background: '#111111', foreground: '#dddddd' },
+  light: { background: '#ffffff', foreground: '#222222', cursor: '#222222', selectionBackground: '#add6ff', white: '#6e7681', brightWhite: '#8b949e', yellow: '#7d6500', brightYellow: '#8a7000' },
+};
+// Following the system also means looking like the desktop's own terminal, when Konsole has a profile.
+function termTheme() {
+  const own = mode === 'system' && konsole?.colors;
+  const theme = own ? { ...own, cursor: own.foreground, selectionBackground: '#8888884d' } : PALETTES[isDark() ? 'dark' : 'light'];
+  $('terminal').style.background = theme.background;
+  return theme;
+}
 const startTerminal = guard(async () => {
   const id = ++termId;
   term?.dispose();
-  term = new Terminal({ fontFamily: "'DejaVu Sans Mono', 'Noto Sans Mono', monospace", fontSize: 13, cursorBlink: true, theme: { background: '#111111' } });
+  konsole = await invoke('term_profile').catch(() => null);
+  const family = [konsole?.font, 'MesloLGS NF', 'DejaVu Sans Mono', 'Noto Sans Mono'].filter(Boolean).map(f => `'${f}'`).join(', ') + ', monospace';
+  const fontSize = Math.round((konsole?.points || 10) * 4 / 3);
+  // The terminal measures its character cells once, so the font has to be there first.
+  await document.fonts.load(`${fontSize}px ${family}`).catch(() => {});
+  term = new Terminal({ fontFamily: family, fontSize, cursorBlink: true, theme: termTheme() });
   fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open($('terminal'));
@@ -389,6 +408,42 @@ async function toggleTerminal() {
   else { fit.fit(); term.focus(); }
 }
 new ResizeObserver(() => { if (fit && !$('terminal').hidden) fit.fit(); }).observe($('terminal'));
+
+// The grip sits on the panel's top edge: dragging up makes the terminal taller.
+let termHeight = 240;
+function setTermHeight(height) {
+  termHeight = Math.round(Math.max(60, Math.min(height, $('work').clientHeight - 100 || height)));
+  $('terminal').style.height = `${termHeight}px`;
+}
+// Side panes: `grows` is +1 when dragging right widens the pane, -1 when dragging left does.
+const widths = {};
+function setWidth(id, width) {
+  if (!width) return;
+  const room = $(id).parentElement.clientWidth;
+  widths[id] = Math.round(Math.max(120, Math.min(width, room - 150 || width)));
+  $(id).style.flex = `0 1 ${widths[id]}px`;
+  if (id === 'sidebar') $(id).style.width = `${widths[id]}px`;
+}
+function draggable(grip, start) {
+  $(grip).onpointerdown = down => {
+    if (down.button) return;
+    down.preventDefault();
+    const bar = down.currentTarget, move = start(down);
+    bar.setPointerCapture(down.pointerId);
+    bar.onpointermove = move;
+    bar.onlostpointercapture = () => { bar.onpointermove = null; saveSession(); };
+  };
+}
+draggable('termgrip', down => {
+  const from = $('terminal').offsetHeight;
+  return move => setTermHeight(from + down.clientY - move.clientY);
+});
+for (const [grip, id, grows] of [['sidegrip', 'sidebar', 1], ['splitgrip', 'split', -1], ['previewgrip', 'preview', -1]]) {
+  draggable(grip, down => {
+    const from = $(id).offsetWidth;
+    return move => setWidth(id, from + grows * (move.clientX - down.clientX));
+  });
+}
 
 // ---- palette, commands, keys ----
 let items = [], shown = [], chosen = 0;
@@ -422,40 +477,40 @@ const quickOpen = guard(async () => {
 });
 const act = id => () => { editor.focus(); editor.getAction(id)?.run(); };
 function applyLook() {
-  document.documentElement.dataset.mode = mode;
-  monaco.editor.setTheme(mode === 'light' ? 'vs' : 'vs-dark');
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: mode === 'light' ? 'default' : 'dark' });
+  document.documentElement.dataset.mode = isDark() ? 'dark' : 'light';
+  monaco.editor.setTheme(isDark() ? 'vs-dark' : 'vs');
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: isDark() ? 'dark' : 'default' });
+  if (term) term.options.theme = termTheme();
   for (const e of [editor, splitEditor]) e?.updateOptions({ wordWrap: wrap ? 'on' : 'off' });
   editor.updateOptions({ minimap: { enabled: minimap }, lineNumbers: numbers ? 'on' : 'off', renderWhitespace: whitespace ? 'all' : 'selection' });
-  $('toolbar').hidden = !toolbar;
 }
 const setLook = change => () => { change(); applyLook(); drawPreview(); saveSession(); };
 const commands = [
-  ['New file', 'Ctrl+N', () => select(newTab({}).id), 'New'],
-  ['Open file…', 'Ctrl+O', openDialog, 'Open'],
-  ['Open folder…', 'Ctrl+Shift+O', () => openFolder(), 'Folder'],
-  ['Save', 'Ctrl+S', () => save(), 'Save'],
-  ['Save as…', 'Ctrl+Shift+S', () => save(current(), true), 'Save as'],
+  ['New file', 'Ctrl+N', () => select(newTab({}).id)],
+  ['Open file…', 'Ctrl+O', openDialog],
+  ['Open folder…', 'Ctrl+Shift+O', () => openFolder()],
+  ['Save', 'Ctrl+S', () => save()],
+  ['Save as…', 'Ctrl+Shift+S', () => save(current(), true)],
   ['Save all', 'Ctrl+Alt+S', async () => { for (const t of tabs) if (dirty(t) && !await save(t)) break; }],
   ['Close tab', 'Ctrl+W', () => closeTab()],
-  ['Open recent file…', 'Ctrl+R', () => palette(recent.map(p => ({ label: p, run: () => openPath(p) })), 'Recent files'), 'Recent'],
+  ['Open recent file…', 'Ctrl+R', () => palette(recent.map(p => ({ label: p, run: () => openPath(p) })), 'Recent files')],
   ['Go to file…', 'Ctrl+P', quickOpen],
-  ['Find', 'Ctrl+F', act('actions.find'), 'Find'],
-  ['Replace', 'Ctrl+H', act('editor.action.startFindReplaceAction'), 'Replace'],
+  ['Find', 'Ctrl+F', act('actions.find')],
+  ['Replace', 'Ctrl+H', act('editor.action.startFindReplaceAction')],
   ['Go to line…', 'Ctrl+G', act('editor.action.gotoLine')],
-  ['Search in folder', 'Ctrl+Shift+F', () => showView('search'), 'Search'],
-  ['Format document', 'Ctrl+Shift+I', format, 'Format'],
-  ['Toggle sidebar', 'Ctrl+B', () => { $('sidebar').hidden = !$('sidebar').hidden; }, 'Sidebar'],
-  ['Split view', 'Ctrl+\\', toggleSplit, 'Split'],
-  ['Preview Markdown / JSON / YAML / Mermaid', 'Ctrl+Shift+V', togglePreview, 'Preview'],
+  ['Search in folder', 'Ctrl+Shift+F', () => showView('search')],
+  ['Format document', 'Ctrl+Shift+I', format],
+  ['Toggle sidebar', 'Ctrl+B', () => { $('sidebar').hidden = !$('sidebar').hidden; }],
+  ['Split view', 'Ctrl+\\', toggleSplit],
+  ['Preview Markdown / JSON / YAML / Mermaid', 'Ctrl+Shift+V', togglePreview],
   ['Compare with saved file', '', compareSaved],
-  ['Compare with another file…', '', compareWith, 'Compare'],
+  ['Compare with another file…', '', compareWith],
   ['Git: compare with last commit', 'Ctrl+Shift+G', compareHead],
-  ['Git: show changes', '', () => showView('git'), 'Git'],
-  ['Toggle terminal', 'Ctrl+`', toggleTerminal, 'Terminal'],
+  ['Git: show changes', '', () => showView('git')],
+  ['Toggle terminal', 'Ctrl+`', toggleTerminal],
   ['Toggle word wrap', 'Alt+Z', setLook(() => { wrap = !wrap; })],
   ['Toggle minimap', '', setLook(() => { minimap = !minimap; })],
-  ['Toggle light / dark theme', '', setLook(() => { mode = mode === 'dark' ? 'light' : 'dark'; }), 'Theme'],
+  ['Toggle light / dark theme', '', setLook(() => { mode = isDark() ? 'light' : 'dark'; })],
   ['Reload file from disk', '', async () => { const t = current(); if (t.path && (!dirty(t) || await dialog.ask('Discard your changes and reload?', { kind: 'warning' }))) await reload(t); }],
 ];
 function commandPalette() {
@@ -463,8 +518,8 @@ function commandPalette() {
   const monacoActions = editor.getSupportedActions().filter(a => a.label).map(a => ({ label: `Editor: ${a.label}`, run: () => { editor.focus(); return a.run(); } }));
   palette([...own, ...monacoActions], 'Type a command');
 }
-$('toolbar').append(...commands.filter(c => c[3]).map(([label, key, run, short]) => el('button', { textContent: short, title: `${label} ${key}`, onclick: guard(run) })),
-  el('span', { className: 'grow' }), el('button', { textContent: 'Commands', title: 'Ctrl+Shift+P', onclick: () => commandPalette() }));
+
+systemDark.addEventListener('change', () => { if (editor) { applyLook(); drawPreview(); } });
 
 function combo(e) {
   let key = e.key.length === 1 ? e.key.toUpperCase() : e.key;

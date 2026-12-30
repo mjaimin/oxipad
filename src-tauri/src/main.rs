@@ -21,7 +21,7 @@ fn main() {
             files::read_file, files::write_file, files::stat_files, files::list_dir,
             files::walk_files, files::search, files::session_load, files::session_save,
             git::git_status, git::git_head, git::git_marks,
-            term::term_open, term::term_write, term::term_resize, term::term_close,
+            term::term_open, term::term_write, term::term_resize, term::term_close, term::term_profile,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Oxipad");
